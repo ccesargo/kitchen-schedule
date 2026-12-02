@@ -1,0 +1,716 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Team Weekly Schedule</title>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@300;400;500;600;700&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+
+<script>
+const FIREBASE_CONFIG = {
+  apiKey:            "AIzaSyAYZG3K7zhI_fM3GlDre4iCKaKqUANIHUU",
+  authDomain:        "fb-schedule-3ef88.firebaseapp.com",
+  projectId:         "fb-schedule-3ef88",
+  storageBucket:     "fb-schedule-3ef88.firebasestorage.app",
+  messagingSenderId: "864277028683",
+  appId:             "1:864277028683:web:58649b8547a06872bcd2ce"
+};
+</script>
+
+<style>
+  :root {
+    --bg:#0f1117; --surface:#1a1d27; --surface2:#22263a; --border:#2e3350;
+    --accent:#4f8ef7; --accent2:#f7c948; --accent3:#4fd18a; --danger:#f76b6b;
+    --text:#e8ecf5; --text2:#8891b0; --text3:#545e80;
+    --radius:12px;
+  }
+  * {
+    box-sizing:border-box; margin:0; padding:0;
+    -webkit-tap-highlight-color:transparent;
+  }
+  body {
+    font-family:'DM Sans',sans-serif; background:var(--bg); color:var(--text);
+    min-height:100vh; padding-bottom:50px;
+    touch-action:manipulation;
+  }
+
+  button, .tab, .day-btn, .view-toggle-btn, .clear-btn {
+    touch-action: manipulation;
+    user-select: none;
+    -webkit-user-select: none;
+    cursor: pointer;
+  }
+  button:active, .tab:active, .day-btn:active, .view-toggle-btn:active {
+    transform: scale(0.97);
+    opacity: 0.88;
+  }
+  .day-btn * { pointer-events: none; }
+
+  /* ── SYNC BAR ── */
+  #syncBar {
+    height:3px; background:var(--border); position:fixed; top:0; left:0; right:0; z-index:500;
+    display:none;
+  }
+  #syncBar.syncing { display:block; background:linear-gradient(90deg,var(--accent),var(--accent3),var(--accent)); background-size:200%; animation:syncAnim 1s linear infinite; }
+  #syncBar.error   { display:block; background:var(--danger); }
+  @keyframes syncAnim { 0%{background-position:0%} 100%{background-position:200%} }
+
+  /* ── HEADER ── */
+  .header {
+    background:linear-gradient(135deg,#1a1d27 0%,#0f1117 100%);
+    border-bottom:1px solid var(--border);
+    padding:12px 14px; position:sticky; top:0; z-index:100;
+    display:flex; align-items:center; justify-content:space-between; gap:10px;
+  }
+  .header-left h1 { font-family:'Space Mono',monospace; font-size:14px; color:var(--accent); }
+  .header-left p  { font-size:11px; color:var(--text3); margin-top:2px; display:flex; align-items:center; gap:6px; }
+  .readonly-pill {
+    display:inline-block; font-size:9px; font-weight:700; text-transform:uppercase; letter-spacing:.5px;
+    background:rgba(79,209,138,.12); color:var(--accent3); border:1px solid rgba(79,209,138,.3);
+    border-radius:10px; padding:1px 7px;
+  }
+  .view-toggle-btn {
+    border:none; border-radius:8px; min-width:40px; height:38px; padding:0 10px;
+    font-size:15px; display:flex; align-items:center; justify-content:center;
+    transition:all .15s;
+  }
+
+  /* ── WEEK NAV ── */
+  .week-nav {
+    padding:8px 14px; display:flex; align-items:center; gap:10px;
+    background:var(--surface); border-bottom:1px solid var(--border);
+  }
+  .week-nav button {
+    background:var(--surface2); border:1px solid var(--border); color:var(--text);
+    border-radius:10px; width:42px; height:42px; font-size:18px; font-weight:700;
+    display:flex; align-items:center; justify-content:center;
+  }
+  .week-label { flex:1; text-align:center; font-family:'Space Mono',monospace; font-size:12px; color:var(--accent2); font-weight:700; }
+
+  /* ── EMPLOYEE FILTER BAR ── */
+  .filter-bar {
+    padding:10px 14px; background:var(--surface); border-bottom:1px solid var(--border);
+    display:flex; gap:8px; align-items:center;
+  }
+  .filter-select {
+    flex:1; min-height:42px; background:var(--surface2); border:1px solid var(--border);
+    border-radius:10px; color:var(--text); font-family:'DM Sans',sans-serif;
+    font-size:13px; font-weight:600; padding:8px 12px; outline:none;
+  }
+  .filter-select:focus { border-color:var(--accent); }
+  .clear-btn {
+    min-height:42px; padding:0 14px; background:var(--surface2); border:1px solid var(--border);
+    border-radius:10px; color:var(--text2); font-size:12px; font-weight:600;
+  }
+
+  /* ── PERSONAL HIGHLIGHT CARD ── */
+  .my-week-card {
+    margin:12px 14px; background:linear-gradient(135deg,rgba(79,142,247,.14),rgba(79,142,247,.04));
+    border:1px solid rgba(79,142,247,.35); border-radius:14px; padding:14px;
+  }
+  .my-week-header { display:flex; align-items:center; justify-content:space-between; margin-bottom:10px; }
+  .my-week-name { font-size:16px; font-weight:700; color:var(--text); }
+  .my-week-role { font-size:11px; color:var(--text2); margin-top:1px; }
+  .my-week-hours { font-family:'Space Mono',monospace; font-size:15px; font-weight:700; color:var(--accent3); }
+  .my-days-grid { display:grid; grid-template-columns:repeat(7,1fr); gap:4px; }
+  .my-day-box {
+    background:var(--surface); border:1px solid var(--border); border-radius:8px;
+    padding:6px 2px; text-align:center;
+  }
+  .my-day-box.today { border-color:var(--accent); background:rgba(79,142,247,.12); }
+  .my-day-lbl { font-size:9px; color:var(--text3); text-transform:uppercase; }
+  .my-day-dt  { font-size:9px; color:var(--text2); margin-bottom:4px; }
+  .my-day-sh  { font-family:'Space Mono',monospace; font-size:9px; font-weight:700; word-break:break-word; line-height:1.2; }
+
+  /* ── TABS ── */
+  .tabs { display:flex; overflow-x:auto; scrollbar-width:none; background:var(--surface); border-bottom:2px solid var(--border); padding:0 10px; }
+  .tabs::-webkit-scrollbar { display:none; }
+  .tab { flex-shrink:0; padding:12px 16px; min-height:44px; display:flex; align-items:center; font-size:12px; font-weight:600; color:var(--text3); border-bottom:2px solid transparent; margin-bottom:-2px; transition:all .15s; white-space:nowrap; }
+  .tab.active { color:var(--accent); border-bottom-color:var(--accent); }
+
+  /* ── DAY SELECTOR ── */
+  .day-selector { display:flex; overflow-x:auto; scrollbar-width:none; gap:8px; padding:12px 14px; background:var(--surface); border-bottom:1px solid var(--border); }
+  .day-selector::-webkit-scrollbar { display:none; }
+  .day-btn { position:relative; flex-shrink:0; background:var(--surface2); border:1px solid var(--border); border-radius:12px; padding:9px 12px; text-align:center; transition:all .15s; min-width:60px; min-height:56px; display:flex; flex-direction:column; justify-content:center; }
+  .day-btn .day-name { font-size:10px; color:var(--text3); text-transform:uppercase; }
+  .day-btn .day-date { font-size:12px; font-weight:600; color:var(--text2); margin-top:2px; }
+  .day-btn .ev-dot { position:absolute; top:6px; right:6px; width:6px; height:6px; border-radius:50%; background:var(--accent3); }
+  .day-btn.active { background:var(--accent); border-color:var(--accent); }
+  .day-btn.active .day-name,.day-btn.active .day-date { color:white; }
+  .day-btn.active .ev-dot { background:white; }
+
+  /* ── EVENTS BANNER ── */
+  .events-banner { margin:10px 14px; background:linear-gradient(135deg,rgba(79,209,138,.12),rgba(79,209,138,.04)); border:1px solid rgba(79,209,138,.25); border-radius:var(--radius); padding:10px 14px; }
+  .events-banner-header { display:flex; align-items:center; gap:8px; margin-bottom:4px; }
+  .ev-label { font-size:10px; font-weight:700; color:var(--accent3); text-transform:uppercase; letter-spacing:.8px; }
+  .event-chip { display:inline-flex; align-items:center; gap:5px; background:rgba(79,209,138,.12); border:1px solid rgba(79,209,138,.25); border-radius:20px; padding:3px 10px; margin:2px 3px 2px 0; font-size:12px; font-weight:600; color:var(--accent3); }
+  .recurring-chip { display:inline-flex; align-items:center; gap:5px; background:rgba(247,201,72,.1); border:1px solid rgba(247,201,72,.25); border-radius:20px; padding:3px 10px; margin:2px 3px 2px 0; font-size:12px; font-weight:600; color:var(--accent2); }
+  .ev-time { font-size:10px; font-weight:400; color:var(--text3); }
+
+  /* ── SCHEDULE LIST ── */
+  .schedule-list { padding:10px 14px; display:flex; flex-direction:column; gap:8px; }
+  .section-title { font-size:10px; text-transform:uppercase; letter-spacing:1px; color:var(--text3); font-weight:700; padding:10px 0 4px; display:flex; align-items:center; gap:8px; }
+  .section-title::after { content:''; flex:1; height:1px; background:var(--border); }
+  .section-dot { width:8px; height:8px; border-radius:50%; flex-shrink:0; }
+  .emp-card { background:var(--surface); border:1px solid var(--border); border-radius:var(--radius); overflow:hidden; min-height:54px; display:flex; align-items:center; }
+  .emp-card.highlighted { border-color:var(--accent); background:rgba(79,142,247,.08); }
+  .emp-card-row { display:flex; align-items:center; padding:11px 14px; gap:12px; width:100%; }
+  .emp-avatar { width:34px; height:34px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-weight:700; font-size:12px; flex-shrink:0; }
+  .emp-name { font-size:14px; font-weight:600; color:var(--text); }
+  .emp-sub  { font-size:11px; color:var(--text3); margin-top:2px; }
+  .emp-shift { margin-left:auto; text-align:right; flex-shrink:0; }
+  .shift-badge { display:inline-block; padding:4px 10px; border-radius:7px; font-family:'Space Mono',monospace; font-size:11px; font-weight:700; }
+  .shift-off     { background:rgba(248,113,113,.12); color:var(--danger); border:1px solid rgba(248,113,113,.25); }
+  .shift-off-req { background:rgba(247,201,72,.12); color:var(--accent2); border:1px solid rgba(247,201,72,.25); }
+  .shift-work    { background:rgba(79,142,247,.12); color:var(--accent); border:1px solid rgba(79,142,247,.25); }
+  .shift-buffet  { background:rgba(79,209,138,.12); color:var(--accent3); border:1px solid rgba(79,209,138,.25); }
+
+  /* ── GRID VIEW ── */
+  .grid-th { background:var(--surface2);color:var(--text2);font-size:10px;font-weight:700;text-align:center;padding:8px 4px;border:1px solid var(--border);white-space:nowrap }
+  .grid-th-emp { text-align:left;min-width:115px;position:sticky;left:0;z-index:5;background:var(--surface2);box-shadow:2px 0 6px rgba(0,0,0,.35) }
+  .grid-cell { padding:8px 4px;min-height:42px;height:42px;border:1px solid var(--border);text-align:center;vertical-align:middle;min-width:60px }
+  .grid-cell-off     { background:rgba(247,107,107,.08) }
+  .grid-cell-offreq  { background:rgba(247,201,72,.08) }
+  .grid-cell-work    { background:rgba(79,142,247,.08) }
+  .grid-cell-content { font-size:11px;font-weight:600;line-height:1.2 }
+  .grid-emp-name { font-size:12px;font-weight:600;color:var(--text);padding:6px 8px;border:1px solid var(--border);background:var(--surface);position:sticky;left:0;z-index:4;box-shadow:2px 0 6px rgba(0,0,0,.35) }
+  .grid-section-row td { background:var(--surface2)!important;font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.5px;padding:6px 8px;color:var(--text3) }
+</style>
+</head>
+<body>
+
+<div id="syncBar"></div>
+
+<!-- HEADER -->
+<div class="header">
+  <div class="header-left">
+    <h1 id="appTitle">KITCHEN SCHEDULE</h1>
+    <p><span id="headerWeekLabel">Loading...</span> <span class="readonly-pill">Staff View</span></p>
+  </div>
+  <div style="display:flex;gap:3px;background:var(--surface2);border:1px solid var(--border);border-radius:10px;padding:3px">
+    <button id="viewCardBtn" class="view-toggle-btn" onclick="setViewMode('card')" title="Daily Card View"
+      style="background:var(--accent);color:white">☰</button>
+    <button id="viewGridBtn" class="view-toggle-btn" onclick="setViewMode('grid')" title="Full Week Grid"
+      style="background:transparent;color:var(--text3)">⊞</button>
+  </div>
+</div>
+
+<!-- OPTIONAL KITCHEN SELECTOR -->
+<div id="kitchenSelectorBar" style="display:none;background:var(--surface);border-bottom:1px solid var(--border);padding:8px 14px;align-items:center;gap:10px">
+  <span style="font-size:11px;color:var(--accent);font-weight:700;white-space:nowrap">🏨 Kitchen:</span>
+  <select id="kitchenSelect" onchange="switchKitchen(this.value)" class="filter-select" style="min-height:38px;padding:5px 10px"></select>
+</div>
+
+<!-- WEEK NAV -->
+<div class="week-nav">
+  <button onclick="changeWeek(-1)" aria-label="Previous week">‹</button>
+  <div class="week-label" id="weekLabel">—</div>
+  <button onclick="changeWeek(1)" aria-label="Next week">›</button>
+</div>
+
+<!-- EMPLOYEE QUICK FILTER -->
+<div class="filter-bar">
+  <select id="empFilterSelect" class="filter-select" onchange="onFilterEmployee(this.value)">
+    <option value="">👤 All Team Members</option>
+  </select>
+  <button id="clearFilterBtn" class="clear-btn" style="display:none" onclick="onFilterEmployee('')">All</button>
+</div>
+
+<!-- PERSONAL 7-DAY SUMMARY -->
+<div id="myWeekContainer"></div>
+
+<!-- TABS -->
+<div class="tabs" id="tabsBar"></div>
+
+<!-- DAY SELECTOR -->
+<div class="day-selector" id="daySelector"></div>
+
+<!-- EVENTS BANNER -->
+<div class="events-banner" id="eventsBanner" style="display:none">
+  <div class="events-banner-header">
+    <span>📅</span><span class="ev-label">Events Today</span>
+  </div>
+  <div id="eventsChips"></div>
+</div>
+
+<!-- SCHEDULE LIST -->
+<div class="schedule-list" id="scheduleList">
+  <div style="text-align:center;padding:40px 16px;color:var(--text3);font-size:13px">⏳ Loading schedule...</div>
+</div>
+
+<!-- GRID VIEW -->
+<div id="gridView" style="display:none;padding:8px 0">
+  <div style="overflow-x:auto;padding:8px 12px">
+    <table id="gridTable" style="width:100%;border-collapse:collapse;min-width:620px"></table>
+  </div>
+</div>
+
+<script type="module">
+import { initializeApp }                          from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
+import { getFirestore, doc, getDoc, onSnapshot }  from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
+
+const app = initializeApp(FIREBASE_CONFIG);
+const db  = getFirestore(app);
+
+const DAYS_SHORT = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+const DEFAULT_SECTIONS = [
+  { id:'kitchen', label:'Kitchen', emoji:'🍳', color:'#f7c948' },
+  { id:'foh',     label:'FOH',     emoji:'🍽️', color:'#4f8ef7' },
+  { id:'banquet', label:'Banquet', emoji:'🥂', color:'#c084fc' }
+];
+
+let state = {
+  currentWeekEnd: getNextSaturday(new Date()),
+  activeDay: 0,
+  activeTab: 'all',
+  selectedEmpId: '',
+  settings: { hotel: 'Kitchen Schedule' },
+  recurringEvents: [],
+  sections: DEFAULT_SECTIONS,
+  employees: [],
+  weeks: {},
+  certSettings: { label: 'FRY' }
+};
+
+let SCHEDULE_DOC    = 'schedules/kitchen_default';
+let allKitchens     = [];
+let metaUnsubscribe = null;
+let weekUnsubscribe = null;
+let _viewMode       = 'card';
+
+(function initToday() {
+  const today = new Date();
+  const days  = getWeekDays(state.currentWeekEnd);
+  const idx   = days.findIndex(d => d.getDate()===today.getDate() && d.getMonth()===today.getMonth() && d.getFullYear()===today.getFullYear());
+  state.activeDay = idx >= 0 ? idx : 0;
+  try {
+    const savedEmp = localStorage.getItem('ks_emp_filter');
+    if (savedEmp) state.selectedEmpId = savedEmp;
+  } catch(e) {}
+})();
+
+function setSyncing(val) {
+  const bar = document.getElementById('syncBar');
+  if (val) { bar.style.display='block'; bar.className='syncing'; }
+  else      { bar.style.display='none';  bar.className=''; }
+}
+
+function getWeekKey(d) {
+  return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+}
+function getNextSaturday(from) {
+  const d = new Date(from);
+  const diff = (6 - d.getDay() + 7) % 7;
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate()+diff, 12, 0, 0);
+}
+function getWeekDays(satEnd) {
+  const y=satEnd.getFullYear(), m=satEnd.getMonth(), dn=satEnd.getDate();
+  return Array.from({length:7}, (_,i) => new Date(y, m, dn-(6-i), 12, 0, 0));
+}
+function getOrCreateWeek(key) {
+  if (!state.weeks[key]) {
+    state.weeks[key] = { dayEvents:['','','','','','',''], shifts:{}, frySelections:{} };
+  }
+  return state.weeks[key];
+}
+function getEmpShifts(week, empId) {
+  return (week.shifts && week.shifts[empId]) ? week.shifts[empId] : Array(7).fill('');
+}
+function getShiftClass(shift) {
+  if (!shift) return 'shift-work';
+  const s = shift.toUpperCase();
+  if (s==='OFF') return 'shift-off';
+  if (s.includes('OFF(REQ)')||s.includes('OFF (REQ)')) return 'shift-off-req';
+  if (s==='BUFFET') return 'shift-buffet';
+  return 'shift-work';
+}
+function getInitials(name) { return name.split(' ').map(w=>w[0]).join('').slice(0,2).toUpperCase(); }
+
+function normalizeSingle(raw) {
+  if (!raw || !raw.trim()) return raw;
+  raw = raw.trim();
+  const upper = raw.toUpperCase();
+  if (upper === 'OFF' || upper.startsWith('OFF(') || upper.startsWith('OFF (')) return raw;
+  const ampm = raw.match(/(\d{1,2})(?::(\d{2}))?\s*(am|pm|AM|PM)\s*[-–]\s*(\d{1,2})(?::(\d{2}))?\s*(am|pm|AM|PM)/i);
+  if (ampm) {
+    const h1=ampm[1],m1=ampm[2]||'00',p1=ampm[3].toLowerCase();
+    const h2=ampm[4],m2=ampm[5]||'00',p2=ampm[6].toLowerCase();
+    const fmt=(h,m,p)=>m==='00'?`${h}${p}`:`${h}:${m}${p}`;
+    return `${fmt(h1,m1,p1)}-${fmt(h2,m2,p2)}`;
+  }
+  return raw;
+}
+function normalizeShift(s) {
+  if (!s || !s.trim()) return s;
+  if (s.includes(' / ')) return s.split(' / ').map(p => normalizeSingle(p.trim())).join(' / ');
+  return normalizeSingle(s.trim());
+}
+
+function parseShiftHours(shift) {
+  if (!shift || !shift.trim()) return 0;
+  let s = shift.trim().split('/')[0].trim().toUpperCase();
+  if (!s || s === 'OFF' || s.startsWith('OFF(') || s.startsWith('OFF (')) return 0;
+  if (shift.includes(' / ')) return shift.split(' / ').reduce((tot, part) => tot + parseShiftHours(part.trim()), 0);
+  function toMinutes(h, m, p) {
+    let hh = parseInt(h, 10), mm = parseInt(m || 0, 10);
+    if (p === 'PM' && hh !== 12) hh += 12;
+    if (p === 'AM' && hh === 12) hh  = 0;
+    return hh * 60 + mm;
+  }
+  const ampm = s.match(/^(\d{1,2})(?::(\d{2}))?\s*(AM|PM)\s*[-–]\s*(\d{1,2})(?::(\d{2}))?\s*(AM|PM)$/);
+  if (ampm) {
+    const start = toMinutes(ampm[1], ampm[2], ampm[3]);
+    let end     = toMinutes(ampm[4], ampm[5], ampm[6]);
+    if (end <= start) end += 24 * 60;
+    const mins = end - start;
+    return mins > 0 && mins <= 24 * 60 ? Math.round(mins / 60 * 10) / 10 : 0;
+  }
+  return 0;
+}
+
+async function init() {
+  setSyncing(true);
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const forcedKitchen = params.get('k');
+
+    const kSnap = await getDoc(doc(db, 'schedules/kitchens'));
+    if (kSnap.exists()) {
+      allKitchens = kSnap.data().kitchens || [];
+    } else {
+      allKitchens = [{ id: 'default', name: 'Main Kitchen' }];
+    }
+
+    let chosen = allKitchens[0] || { id: 'default', name: 'Main Kitchen' };
+    if (forcedKitchen) {
+      const match = allKitchens.find(k => k.id === forcedKitchen || `kitchen_${k.id}` === forcedKitchen);
+      if (match) chosen = match;
+    } else if (allKitchens.length > 1) {
+      const bar = document.getElementById('kitchenSelectorBar');
+      const sel = document.getElementById('kitchenSelect');
+      bar.style.display = 'flex';
+      sel.innerHTML = allKitchens.map(k => `<option value="${k.id}">${k.name}</option>`).join('');
+    }
+
+    SCHEDULE_DOC = `schedules/kitchen_${chosen.id}`;
+    document.getElementById('appTitle').textContent = chosen.name.toUpperCase();
+    startListeners();
+  } catch (e) {
+    setSyncing(false);
+    document.getElementById('syncBar').className = 'error';
+    document.getElementById('scheduleList').innerHTML =
+      '<div style="text-align:center;padding:40px 16px;color:var(--danger);font-size:13px">⚠️ Unable to load schedule. Please check Firestore rules or contact your manager.</div>';
+  }
+}
+
+window.switchKitchen = (kitchenId) => {
+  const k = allKitchens.find(x => x.id === kitchenId);
+  if (!k) return;
+  SCHEDULE_DOC = `schedules/kitchen_${k.id}`;
+  document.getElementById('appTitle').textContent = k.name.toUpperCase();
+  startListeners();
+};
+
+function startListeners() {
+  if (metaUnsubscribe) metaUnsubscribe();
+  setSyncing(true);
+  metaUnsubscribe = onSnapshot(doc(db, SCHEDULE_DOC), (snap) => {
+    setSyncing(false);
+    if (snap.exists()) {
+      const data = snap.data();
+      state.sections        = (data.sections && data.sections.length) ? data.sections : DEFAULT_SECTIONS;
+      state.recurringEvents = data.recurringEvents || [];
+      state.settings        = data.settings || { hotel: 'Kitchen Schedule' };
+      state.employees       = (data.employees || []).map(e => ({ ...e, section: (e.section||'kitchen').toLowerCase().trim() }));
+      state.certSettings    = data.certSettings || { label: 'FRY' };
+      if (data.settings?.hotel) {
+        document.getElementById('appTitle').textContent = data.settings.hotel.toUpperCase();
+      }
+      populateEmpFilter();
+    }
+    startWeekListener(getWeekKey(state.currentWeekEnd));
+    renderAll();
+  }, () => {
+    setSyncing(false);
+    document.getElementById('syncBar').className = 'error';
+  });
+}
+
+function startWeekListener(weekKey) {
+  if (weekUnsubscribe) weekUnsubscribe();
+  weekUnsubscribe = onSnapshot(doc(db, `${SCHEDULE_DOC}/weeks/${weekKey}`), (snap) => {
+    if (snap.exists()) {
+      const d = snap.data();
+      state.weeks[weekKey] = {
+        dayEvents:     d.dayEvents     || ['','','','','','',''],
+        shifts:        d.shifts        || {},
+        frySelections: d.frySelections || {}
+      };
+    } else {
+      getOrCreateWeek(weekKey);
+    }
+    renderAll();
+  }, () => {});
+}
+
+function populateEmpFilter() {
+  const sel = document.getElementById('empFilterSelect');
+  const sorted = (state.employees || []).slice().sort((a,b) => a.name.localeCompare(b.name));
+  sel.innerHTML = '<option value="">👤 All Team Members</option>' +
+    sorted.map(e => `<option value="${e.id}" ${String(e.id)===String(state.selectedEmpId)?'selected':''}>${e.name}${e.role?' ('+e.role+')':''}</option>`).join('');
+  document.getElementById('clearFilterBtn').style.display = state.selectedEmpId ? 'inline-block' : 'none';
+}
+
+window.onFilterEmployee = (empId) => {
+  state.selectedEmpId = empId;
+  try {
+    if (empId) localStorage.setItem('ks_emp_filter', empId);
+    else localStorage.removeItem('ks_emp_filter');
+  } catch(e) {}
+  document.getElementById('empFilterSelect').value = empId;
+  document.getElementById('clearFilterBtn').style.display = empId ? 'inline-block' : 'none';
+  renderAll();
+};
+
+window.changeWeek = (dir) => {
+  const c = state.currentWeekEnd;
+  state.currentWeekEnd = new Date(c.getFullYear(), c.getMonth(), c.getDate()+dir*7, 12, 0, 0);
+  startWeekListener(getWeekKey(state.currentWeekEnd));
+  renderAll();
+};
+
+window.switchTab = (tab) => {
+  state.activeTab = tab.toLowerCase();
+  renderAll();
+};
+
+window.setViewMode = (mode) => {
+  _viewMode = mode;
+  const cardView    = document.getElementById('scheduleList');
+  const gridView    = document.getElementById('gridView');
+  const daySelector = document.getElementById('daySelector');
+  const evBanner    = document.getElementById('eventsBanner');
+  const tabsBar     = document.getElementById('tabsBar');
+  const btnCard     = document.getElementById('viewCardBtn');
+  const btnGrid     = document.getElementById('viewGridBtn');
+
+  if (mode === 'grid') {
+    cardView.style.display    = 'none';
+    gridView.style.display    = 'block';
+    daySelector.style.display = 'none';
+    evBanner.style.display    = 'none';
+    tabsBar.style.display     = 'none';
+    btnCard.style.background  = 'transparent'; btnCard.style.color = 'var(--text3)';
+    btnGrid.style.background  = 'var(--accent)'; btnGrid.style.color = 'white';
+    renderGridView();
+  } else {
+    cardView.style.display    = '';
+    gridView.style.display    = 'none';
+    daySelector.style.display = '';
+    tabsBar.style.display     = '';
+    btnCard.style.background  = 'var(--accent)'; btnCard.style.color = 'white';
+    btnGrid.style.background  = 'transparent'; btnGrid.style.color = 'var(--text3)';
+    renderAll();
+  }
+};
+
+function renderMyWeekSummary(week, days) {
+  const container = document.getElementById('myWeekContainer');
+  if (!state.selectedEmpId) {
+    container.innerHTML = '';
+    return;
+  }
+  const emp = (state.employees || []).find(e => String(e.id) === String(state.selectedEmpId));
+  if (!emp) {
+    container.innerHTML = '';
+    return;
+  }
+  const shifts = getEmpShifts(week, emp.id);
+  const totalH = Math.round(shifts.reduce((acc, s) => acc + parseShiftHours(s), 0) * 10) / 10;
+  const today  = new Date();
+
+  container.innerHTML = `
+    <div class="my-week-card">
+      <div class="my-week-header">
+        <div>
+          <div class="my-week-name">${emp.name}</div>
+          <div class="my-week-role">${emp.role || ''}</div>
+        </div>
+        ${totalH > 0 ? `<div class="my-week-hours">${totalH}h</div>` : ''}
+      </div>
+      <div class="my-days-grid">
+        ${days.map((d, i) => {
+          const s = shifts[i] || '—';
+          const up = s.toUpperCase();
+          const col = up==='OFF' ? 'var(--danger)' : (up.includes('OFF(') ? 'var(--accent2)' : (s!=='—' ? 'var(--accent)' : 'var(--text3)'));
+          const isToday = d.getDate()===today.getDate() && d.getMonth()===today.getMonth() && d.getFullYear()===today.getFullYear();
+          const fryOn = !!(week.frySelections?.[emp.id]?.[i]);
+          const fryLbl = state.certSettings?.label || 'FRY';
+          return `<div class="my-day-box ${isToday?'today':''}">
+            <div class="my-day-lbl">${DAYS_SHORT[i]}</div>
+            <div class="my-day-dt">${String(d.getMonth()+1).padStart(2,'0')}/${String(d.getDate()).padStart(2,'0')}</div>
+            <div class="my-day-sh" style="color:${col}">${normalizeShift(s)}</div>
+            ${fryOn ? `<div style="font-size:8px;color:var(--accent2);font-weight:700;margin-top:2px">${fryLbl}</div>` : ''}
+          </div>`;
+        }).join('')}
+      </div>
+    </div>
+  `;
+}
+
+function renderAll() {
+  const weekKey = getWeekKey(state.currentWeekEnd);
+  const week    = getOrCreateWeek(weekKey);
+  const days    = getWeekDays(state.currentWeekEnd);
+  const we      = state.currentWeekEnd;
+
+  const endStr   = we.toLocaleDateString('en-US',{month:'2-digit',day:'2-digit',year:'numeric'});
+  const startStr = days[0].toLocaleDateString('en-US',{month:'2-digit',day:'2-digit'});
+  const endShort = we.toLocaleDateString('en-US',{month:'2-digit',day:'2-digit'});
+  document.getElementById('headerWeekLabel').textContent = `${startStr} — ${endShort}/${we.getFullYear()}`;
+  document.getElementById('weekLabel').textContent       = `Week Ending ${endStr}`;
+
+  renderMyWeekSummary(week, days);
+
+  if (_viewMode === 'grid') {
+    renderGridView();
+    return;
+  }
+
+  const activeTabNorm = (state.activeTab||'all').toLowerCase();
+  const tabsBar = document.getElementById('tabsBar');
+  tabsBar.innerHTML = '';
+  const allTab = document.createElement('div');
+  allTab.className = 'tab'+(activeTabNorm==='all'?' active':'');
+  allTab.textContent = 'All';
+  allTab.onclick = () => switchTab('all');
+  tabsBar.appendChild(allTab);
+  (state.sections||[]).forEach(sec => {
+    const t = document.createElement('div');
+    t.className = 'tab'+(activeTabNorm===sec.id?' active':'');
+    t.textContent = sec.emoji+' '+sec.label;
+    t.onclick = () => switchTab(sec.id);
+    tabsBar.appendChild(t);
+  });
+
+  const daySelEl = document.getElementById('daySelector');
+  daySelEl.innerHTML = '';
+  days.forEach((d,i) => {
+    const hasEv = (state.recurringEvents||[]).some(e=>e.dayOfWeek===d.getDay()) || !!(week.dayEvents?.[i]?.trim());
+    const btn = document.createElement('div');
+    btn.className = 'day-btn'+(i===state.activeDay?' active':'');
+    btn.innerHTML = `${hasEv?'<span class="ev-dot"></span>':''}
+      <div class="day-name">${DAYS_SHORT[i]}</div>
+      <div class="day-date">${String(d.getMonth()+1).padStart(2,'0')}/${String(d.getDate()).padStart(2,'0')}</div>`;
+    btn.onclick = () => { state.activeDay=i; renderAll(); };
+    daySelEl.appendChild(btn);
+  });
+
+  const d         = state.activeDay;
+  const dow       = days[d].getDay();
+  const recurring = (state.recurringEvents||[]).filter(e=>e.dayOfWeek===dow);
+  const custom    = (week.dayEvents&&week.dayEvents[d])||'';
+  const evBanner  = document.getElementById('eventsBanner');
+  if (recurring.length || custom.trim()) {
+    evBanner.style.display = 'block';
+    let evHtml = '';
+    recurring.forEach(ev=>{ evHtml+=`<span class="recurring-chip">🔁 ${ev.title}<span class="ev-time">${ev.time}</span></span>`; });
+    if (custom) custom.split('\n').filter(l=>l.trim()).forEach(line=>{ evHtml+=`<span class="event-chip">📌 ${line.trim()}</span>`; });
+    document.getElementById('eventsChips').innerHTML = evHtml;
+  } else {
+    evBanner.style.display = 'none';
+  }
+
+  const listEl = document.getElementById('scheduleList');
+  listEl.innerHTML = '';
+  if (!state.employees?.length) {
+    listEl.innerHTML = '<div style="text-align:center;padding:36px 16px;color:var(--text3);font-size:13px">No schedule published for this kitchen yet.</div>';
+    return;
+  }
+
+  (state.sections||[]).forEach(sec => {
+    const tab = (state.activeTab||'all').toLowerCase();
+    if (tab!=='all' && tab!==sec.id) return;
+    const emps = (state.employees||[]).filter(e=>(e.section||'').toLowerCase()===sec.id).sort((a,b)=>a.name.localeCompare(b.name));
+    if (!emps.length) return;
+
+    const title = document.createElement('div');
+    title.className = 'section-title';
+    title.innerHTML = `<div class="section-dot" style="background:${sec.color}"></div>${sec.emoji} ${sec.label}`;
+    listEl.appendChild(title);
+
+    emps.forEach(emp => {
+      const shift  = getEmpShifts(week, emp.id)[d] || '';
+      const isMine = String(emp.id) === String(state.selectedEmpId);
+      const card   = document.createElement('div');
+      card.className = 'emp-card' + (isMine ? ' highlighted' : '');
+      const fryLabel = state.certSettings?.label || 'FRY';
+      const fryOn    = !!(week.frySelections?.[emp.id]?.[d]);
+      const fryBadge = fryOn
+        ? `<span style="font-size:9px;font-weight:700;color:var(--accent2);background:rgba(247,201,72,.15);border:1px solid rgba(247,201,72,.4);border-radius:4px;padding:1px 5px;margin-left:4px">${fryLabel}</span>`
+        : '';
+      card.innerHTML = `<div class="emp-card-row">
+        <div class="emp-avatar" style="background:${sec.color}22;color:${sec.color}">${getInitials(emp.name)}</div>
+        <div style="flex:1"><div class="emp-name" style="display:flex;align-items:center;gap:4px">${emp.name}${fryBadge}</div><div class="emp-sub">${emp.role||''}</div></div>
+        <div class="emp-shift"><span class="shift-badge ${getShiftClass(shift)}">${shift||'—'}</span></div>
+      </div>`;
+      listEl.appendChild(card);
+    });
+  });
+}
+
+function renderGridView() {
+  const wk   = getOrCreateWeek(getWeekKey(state.currentWeekEnd));
+  const days = getWeekDays(state.currentWeekEnd);
+  const secOrder = (state.sections||[]).map(s=>s.id);
+  const emps = (state.employees||[]).slice().sort((a,b) => {
+    const ai = secOrder.indexOf(a.section), bi = secOrder.indexOf(b.section);
+    if (ai !== bi) return (ai===-1?999:ai) - (bi===-1?999:bi);
+    return a.name.localeCompare(b.name);
+  });
+
+  let html = `<thead><tr>
+    <th class="grid-th grid-th-emp">Employee</th>
+    ${DAYS_SHORT.map((d,i) => `<th class="grid-th">${d}<br><span style="font-size:9px;color:var(--text3);font-weight:400">${String(days[i].getMonth()+1).padStart(2,'0')}/${String(days[i].getDate()).padStart(2,'0')}</span></th>`).join('')}
+  </tr></thead><tbody>`;
+
+  let lastSection = null;
+  emps.forEach(emp => {
+    const sec = (state.sections||[]).find(s=>s.id===emp.section);
+    if (emp.section !== lastSection) {
+      lastSection = emp.section;
+      html += `<tr class="grid-section-row"><td colspan="8">${sec?.emoji||''} ${sec?.label||emp.section}</td></tr>`;
+    }
+    const shifts = getEmpShifts(wk, emp.id);
+    const color  = sec?.color || '#4f8ef7';
+    const isMine = String(emp.id) === String(state.selectedEmpId);
+    html += `<tr style="${isMine?'background:rgba(79,142,247,.12)':''}">
+      <td class="grid-emp-name" style="border-left:3px solid ${color}">
+        <div style="display:flex;align-items:center;gap:6px">
+          <div style="width:22px;height:22px;border-radius:50%;background:${color}22;color:${color};display:flex;align-items:center;justify-content:center;font-size:9px;font-weight:700;flex-shrink:0">${getInitials(emp.name)}</div>
+          <div><div style="font-size:12px;font-weight:600;color:var(--text);white-space:nowrap">${emp.name}</div><div style="font-size:10px;color:var(--text3)">${emp.role||''}</div></div>
+        </div>
+      </td>
+      ${shifts.map((s) => {
+        const upper     = (s||'').toUpperCase();
+        const cls       = upper==='OFF'?'grid-cell-off':upper.includes('OFF(')?'grid-cell-offreq':(s?'grid-cell-work':'');
+        const display   = s ? normalizeShift(s) : '—';
+        const textColor = upper==='OFF'?'var(--danger)':upper.includes('OFF(')?'var(--accent2)':(s?'var(--accent)':'var(--text3)');
+        return `<td class="grid-cell ${cls}">
+          <div class="grid-cell-content" style="color:${textColor}">${display}</div>
+        </td>`;
+      }).join('')}
+    </tr>`;
+  });
+
+  html += '</tbody>';
+  document.getElementById('gridTable').innerHTML = html;
+}
+
+init();
+</script>
+<div style="text-align:center;padding:20px 16px 32px;font-size:11px;color:var(--text3);border-top:1px solid var(--border);margin-top:16px">
+  © 2026 Developed by <strong style="color:var(--text2)">Caio Gomes</strong>. All rights reserved.
+</div>
+</body>
+</html>
